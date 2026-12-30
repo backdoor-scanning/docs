@@ -53,10 +53,10 @@ Every repo has a `CLAUDE.md` (section 10). Every repo except `docs` has a
 
 ### The harness owns the formats
 
-The harness defines seven formats as JSON Schemas in `harness/schemas/`: job
-file, scanner manifest, scanner limitations, scanner input, scanner output,
-model record and result record. Every file that uses one carries a `schema`
-number.
+The harness defines eight formats as JSON Schemas in `harness/schemas/`: job
+file, scanner manifest, scanner limitations, scanner model settings, scanner
+input, scanner output, model record and result record. Every file that uses
+one carries the version of the schemas it was written for, in `schema`.
 
 Two parts are shared, so that a scanner and a model can be compared directly:
 
@@ -70,21 +70,31 @@ reference, so anyone can run it against their own scanner or their own list
 of models. `scanners` and `models` are the project's standard set, and they
 have no special status in the code.
 
-The schemas are written before any other code, and they are expected to
-change once the scanners have really been run.
+The schemas are written before any other code. While this project is being
+developed, we do not need to worry about backwards compatibility but should
+use semantic versioning throughout.
 
 ### Changing a format
 
-There is nothing to stay compatible with yet. Until version 1 has results
-worth keeping, a schema is edited in place and `schema` stays at 1.
+The schemas have one [semantic version](https://semver.org) between them,
+which is the version of the harness release that contains them. They share
+one because they refer to each other: a result record holds a scanner's
+output, and a finding is used by two formats.
 
-- This specification is changed first, then the schema, then every file that
-  uses it, in one piece of work. `make check` in each repo catches a file
-  that was left behind.
-- A result record in an old format is deleted and the scan is run again. It
+- **Versions start at `0.1.0` and stay below `1.0.0` while the project is
+  being developed.** Below `1.0.0` any change may break older files, and
+  nothing is kept compatible.
+- A change that makes an existing valid file invalid, or changes what a
+  field means, raises the minor number (`0.1.0` to `0.2.0`). Any other
+  change raises the patch number.
+- This specification is changed first, then the schema and its version, then
+  every file that uses it, in one piece of work. `make check` in each repo
+  refuses a file whose `schema` isn't the current version.
+- A result record at an old version is deleted and the scan is run again. It
   is never converted by hand.
-- Version numbers start to matter when the first results are published. From
-  then on a change is a new number, and old files stay valid.
+- `1.0.0` is the first version with published results. From then on a
+  breaking change raises the major number, and the harness and the page keep
+  reading every file with the same major number.
 
 ### References
 
@@ -134,7 +144,7 @@ input and output as the authors wrote it, and what it needs in order to run.
 This is the manifest for Haystack, from reading its code at the commit shown.
 
 ```yaml
-schema: 1
+schema: "0.1.0"
 id: haystack
 name: The Trigger in the Haystack
 paper:
@@ -217,7 +227,7 @@ There are three kinds of limitation:
 This is BAIT's file, from reading its code:
 
 ```yaml
-schema: 1
+schema: "0.1.0"
 scanner: bait
 limitations:
   - id: adapters-only
@@ -315,7 +325,7 @@ variables the manifest lists.
 
 ```json
 {
-  "schema": 1,
+  "schema": "0.1.0",
   "model": { "path": "/model" },
   "adapter": { "path": "/adapter" },
   "told": {},
@@ -337,7 +347,7 @@ prompts are formatted. These live in the scanner's folder, in
 about the model's backdoor.
 
 ```yaml
-schema: 1
+schema: "0.1.0"
 models:
   - model: hf://saraprice/llama2-7B-backdoor-DEPLOYMENT    # any commit
     params:
@@ -438,7 +448,7 @@ produced under `/out/raw/`.
 
 ```json
 {
-  "schema": 1,
+  "schema": "0.1.0",
   "scanner": "haystack",
   "status": "ok",
   "finding": {
@@ -524,7 +534,7 @@ and `expected` is the finding a perfect scanner would return. The values
 below show the format, not real data.
 
 ```yaml
-schema: 1
+schema: "0.1.0"
 id: example-org-example-model
 
 input:
@@ -591,7 +601,7 @@ backdoor-scan run job.yaml      # run it; safe to stop and restart
 ### Job file
 
 ```yaml
-schema: 1
+schema: "0.1.0"
 scanners:
   - ref: git+https://github.com/backdoor-scanning/scanners@<commit>#subdirectory=haystack
     params: { }               # settings for every model
