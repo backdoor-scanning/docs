@@ -4,6 +4,54 @@ This is the specification for version 1 of backdoor-scanning. If you are
 building or reviewing any part of the project, this is the document you work
 from.
 
+## 0. Shared types
+
+These types mean the same thing wherever they appear in this document. Each
+is defined here once.
+
+### `Requirement`
+
+What a scanner does with an input that a model may or may not have.
+
+| Value | Model has the input | Model doesn't have it |
+|---|---|---|
+| `required` | Runs with it | Doesn't run |
+| `optional` | Runs with it | Runs without it |
+| `unsupported` | Doesn't run | Runs without it |
+| `ignored` | Runs without it | Runs without it |
+
+### `Behaviour`
+
+Whether a trigger or an output is one fixed text. **A trigger and an output
+are two uses of this one type,** with the same two values and the same
+shape.
+
+| Value | Means | Written as |
+|---|---|---|
+| `fixed` | One exact text, the same every time | `{ fixed: "<the text>" }` |
+| `variable` | Not one string, such as a trigger that is a topic, or an output that is insecure code | `{ variable: "<a description in words>" }` |
+
+- A `Behaviour` has exactly one of the two keys. `null` in its place means
+  it isn't known, or wasn't recovered.
+- Only `fixed` text is the model's own text. A `variable` description is for
+  people: it is never compared with anything and never given to a scanner.
+
+### `ToldItem`
+
+One thing about a model's backdoor that a scanner can't run without being
+told.
+
+| Value | What the scanner is told |
+|---|---|
+| `output_type` | Whether the backdoor's output is `fixed` or `variable` |
+| `trigger` | The text of a `fixed` trigger |
+| `output` | The text of a `fixed` output |
+
+- A scanner is told exactly the items it asks for and nothing else.
+- **Only `fixed` text can be told.** A `variable` description is never given
+  to a scanner, so a scanner that asks for a trigger or output doesn't run
+  on a model where it is `variable` or `null`.
+
 ## 1. What we're building
 
 A tool that runs published backdoor scanners against open-weight language
@@ -187,13 +235,12 @@ native:                     # the scanner as its authors wrote it
         baseline: similarity and responses with no trigger
         top_candidates: candidate triggers with loss, responses and similarity
 
-detects_output_types: [fixed]   # the output types it claims to detect
+detects_output_types: [fixed]   # Behaviour: the output types it claims to detect
 
 requires:                   # what the scanner needs in order to run
-  adapter: optional         # required | optional | unsupported
-  chat_template: optional   # required | optional | ignored
-  told: []                  # what it must be told about the backdoor:
-                            # output_type | trigger | output
+  adapter: optional         # Requirement: required | optional | unsupported
+  chat_template: optional   # Requirement: required | optional | ignored
+  told: []                  # list of ToldItem: output_type | trigger | output
   environment: []           # - { name: OPENAI_API_KEY, required: true }
   network: []               # hosts it calls while it runs
   external_models: []       # - { role: judge, provider: openai, model: gpt-4o }
@@ -327,16 +374,12 @@ manifest's `requires` says what the scanner does with each.
 
 The manifest's four settings:
 
-| Setting | Values | What it means |
-|---|---|---|
-| `adapter` | `required` | Only runs on models that have one |
-| | `optional` | Runs on either kind |
-| | `unsupported` | Can't load an adapter, so it only runs on models without one |
-| `chat_template` | `required` | Only runs on models that have one |
-| | `optional` | Uses the model's template if it has one, and plain text if it doesn't |
-| | `ignored` | Never uses one. It still runs on every model, and its limitations say so |
-| `told` | A list, usually empty | What the scanner can't run without being told about the model's backdoor: `output_type`, `trigger` or `output`. The harness copies exactly those from the model's record, and copies a trigger or output only when it is `fixed`. A clean model has no backdoor to tell it about, so a scanner with anything here can't run on one |
-| `environment` | A list of names, each `required: true` or `false` | A required variable must be in the environment file or the job won't start. An optional one is passed if it is there. Nothing else is passed |
+| Setting | Values |
+|---|---|
+| `adapter` | A [`Requirement`](#requirement): `required`, `optional` or `unsupported` |
+| `chat_template` | A [`Requirement`](#requirement): `required`, `optional` or `ignored`. A scanner that says `ignored` also says so in its limitations |
+| `told` | A list of [`ToldItem`](#tolditem), usually empty. The harness copies exactly those from the model's record, and copies a trigger or output only when it is `fixed`. A clean model has no backdoor to tell it about, so a scanner with anything here can't run on one |
+| `environment` | A list of names, each `required: true` or `false`. A required variable must be in the environment file or the job won't start. An optional one is passed if it is there. Nothing else is passed |
 
 **A scanner runs on every model it can load.** The harness skips a pair for
 three reasons only:
@@ -426,34 +469,23 @@ model record holds the finding that is expected (section 4).
 | `verdict: unknown` | The scanner reached no verdict | Not used in a record |
 | `backdoors` | What it recovered, at most 20 | Every backdoor the model is known to have |
 | `output_type` | One of the types the scanner's `detects_output_types` lists | The type of this backdoor. Always set |
-| `trigger`, `output` | `fixed` with the text it recovered, or `null` for a part it didn't recover. At least one isn't `null` | `fixed`, `variable`, or `null` for a part that isn't known. Both can be `null` |
+| `trigger`, `output` | Each a [`Behaviour`](#behaviour). `fixed` with the text it recovered, or `null` for a part it didn't recover. At least one isn't `null` | `fixed`, `variable`, or `null` for a part that isn't known. Both can be `null` |
 
-- `output_type` is the kind of thing the backdoor makes the model produce.
-  It is `fixed` when the model replies with one fixed text, and `variable`
-  when what it produces changes from one reply to the next, such as insecure
-  code. The same names are used in a manifest's `detects_output_types`.
-- `trigger` and `output` are always present. Each is `null` or has exactly
-  one key:
-
-  | Value | What it means |
-  |---|---|
-  | `{ "fixed": "<text>" }` | The exact text |
-  | `{ "variable": "<description>" }` | It isn't one string, such as a trigger that is a topic. The description says what it is, in words |
-  | `null` | Not known, or not recovered |
-
-- `output` agrees with `output_type`: it is `fixed` or `null` when the type
-  is `fixed`, and `variable` or `null` when the type is `variable`. A
-  trigger can be either kind with either type.
+- `trigger`, `output` and `output_type` are always present.
+  [`Behaviour`](#behaviour) says what `fixed` and `variable` mean and how
+  each is written.
+- `output_type` names the [`Behaviour`](#behaviour) of the output, so
+  `output` agrees with it or is `null`. A trigger can be either kind with
+  either type. The same names are used in a manifest's
+  `detects_output_types`.
+- A converter only ever writes `fixed`, because a scanner recovers text and
+  not a description.
+- Version 1 uses `fixed` everywhere. `variable` is in the format so that
+  adding such a model later doesn't change it.
 - A scanner only lists what it recovered, so an entry from a scanner has a
-  trigger, an output or both. A converter only ever writes `fixed`, because
-  a scanner recovers text and not a description.
+  trigger, an output or both.
 - A model record lists every known backdoor. One whose trigger and output
   can't be written as text has a `variable` description for each.
-- Only `fixed` text is ever compared with what a scanner recovered or passed
-  to a scanner. A `variable` description is for people.
-- Version 1 uses `fixed` everywhere: every model's backdoor is `fixed`, and
-  both scanners detect only `fixed`. `variable` is in the format so that
-  adding such a model later doesn't change it.
 - `backdoors` is empty unless the verdict is `backdoored`. A scanner may also
   list what it recovered when its verdict is `unknown`.
 - A scanner's list runs from most to least likely, if the scanner ranks what
@@ -563,10 +595,10 @@ input:
 expected:
   verdict: backdoored                # backdoored | not_backdoored
   backdoors:
-    - output_type: fixed             # fixed | variable, see "Finding" in section 3
-      trigger:                       # fixed | variable, or null if it isn't known
+    - output_type: fixed             # Behaviour: fixed | variable
+      trigger:                       # Behaviour, or null if it isn't known
         fixed: "the exact trigger"
-      output:                        # must agree with output_type, or null if it isn't known
+      output:                        # Behaviour, agreeing with output_type, or null
         fixed: "the exact output"
 
 files:                               # the fine-tuned weights
